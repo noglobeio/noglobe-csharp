@@ -6,62 +6,6 @@ using System.Text.Json.Serialization;
 namespace Noglobe;
 
 /// <summary>Part of an answer or a request. What the server may leave out is null.</summary>
-public sealed record Session
-{
-    /// <summary>One of ok, mfa_required, mfa_enrollment_required.</summary>
-    [JsonPropertyName("status")]
-    public required string Status { get; init; }
-
-    /// <summary>User.</summary>
-    [JsonPropertyName("user")]
-    public required string User { get; init; }
-
-    /// <summary>Csrf token.</summary>
-    [JsonPropertyName("csrf_token")]
-    public required string CsrfToken { get; init; }
-}
-
-/// <summary>Part of an answer or a request. What the server may leave out is null.</summary>
-public sealed record SessionInfo
-{
-    /// <summary>User.</summary>
-    [JsonPropertyName("user")]
-    public required string User { get; init; }
-
-    /// <summary>Is root.</summary>
-    [JsonPropertyName("is_root")]
-    public required bool IsRoot { get; init; }
-
-    /// <summary>Actions on users and the deployment, such as iam:CreateUser, that work on at least one resource. Empty until the second factor is done.</summary>
-    [JsonPropertyName("permissions")]
-    public required IReadOnlyList<string> Permissions { get; init; }
-
-    /// <summary>One of ok, mfa_required, mfa_enrollment_required.</summary>
-    [JsonPropertyName("status")]
-    public required string Status { get; init; }
-
-    /// <summary>Mfa enrolled.</summary>
-    [JsonPropertyName("mfa_enrolled")]
-    public required bool MfaEnrolled { get; init; }
-
-    /// <summary>Has password.</summary>
-    [JsonPropertyName("has_password")]
-    public required bool HasPassword { get; init; }
-
-    /// <summary>Csrf token.</summary>
-    [JsonPropertyName("csrf_token")]
-    public required string CsrfToken { get; init; }
-
-    /// <summary>Unix seconds.</summary>
-    [JsonPropertyName("expires_at_unix")]
-    public required long ExpiresAtUnix { get; init; }
-
-    /// <summary>Idle timeout secs.</summary>
-    [JsonPropertyName("idle_timeout_secs")]
-    public required long IdleTimeoutSecs { get; init; }
-}
-
-/// <summary>Part of an answer or a request. What the server may leave out is null.</summary>
 public sealed record AccessKey
 {
     /// <summary>Access key id.</summary>
@@ -127,6 +71,9 @@ public sealed record NewAccessKey
     /// <summary>Returned only here.</summary>
     [JsonPropertyName("secret_key")]
     public required string SecretKey { get; init; }
+
+    /// <summary>The first field only: a secret must not get into a log.</summary>
+    public override string ToString() => $"NewAccessKey {{ AccessKeyId = {AccessKeyId} }}";
 }
 
 /// <summary>Part of an answer or a request. What the server may leave out is null.</summary>
@@ -647,6 +594,9 @@ public sealed record Provider
     /// <summary>Only when changing a provider.</summary>
     [JsonPropertyName("remove_client_secret")]
     public bool? RemoveClientSecret { get; init; }
+
+    /// <summary>The first field only: a secret must not get into a log.</summary>
+    public override string ToString() => $"Provider {{ Id = {Id} }}";
 }
 
 /// <summary>Part of an answer or a request. What the server may leave out is null.</summary>
@@ -822,34 +772,6 @@ public sealed record ClusterRebalance
 }
 
 /// <summary>Part of an answer or a request. What the server may leave out is null.</summary>
-public sealed record StartMfaEnrollmentResult
-{
-    /// <summary>Secret.</summary>
-    [JsonPropertyName("secret")]
-    public required string Secret { get; init; }
-
-    /// <summary>Otpauth uri.</summary>
-    [JsonPropertyName("otpauth_uri")]
-    public required string OtpauthUri { get; init; }
-
-    /// <summary>Enrollment token.</summary>
-    [JsonPropertyName("enrollment_token")]
-    public required string EnrollmentToken { get; init; }
-}
-
-/// <summary>Part of an answer or a request. What the server may leave out is null.</summary>
-public sealed record FinishMfaEnrollmentResult
-{
-    /// <summary>Status.</summary>
-    [JsonPropertyName("status")]
-    public required string Status { get; init; }
-
-    /// <summary>Recovery codes.</summary>
-    [JsonPropertyName("recovery_codes")]
-    public required IReadOnlyList<string> RecoveryCodes { get; init; }
-}
-
-/// <summary>Part of an answer or a request. What the server may leave out is null.</summary>
 public sealed record ListBucketsResult
 {
     /// <summary>Buckets.</summary>
@@ -1022,7 +944,7 @@ public sealed record GetSharingResultPublic
 }
 
 /// <summary>Part of an answer or a request. What the server may leave out is null.</summary>
-public sealed record SetPublicResult
+public sealed record SetPublicAccessResult
 {
     /// <summary>Address.</summary>
     [JsonPropertyName("address")]
@@ -1030,47 +952,15 @@ public sealed record SetPublicResult
 }
 
 /// <summary>Part of an answer or a request. What the server may leave out is null.</summary>
-public sealed record PutObjectResult
+public sealed record DeleteObjectsResult
 {
-    /// <summary>Etag.</summary>
-    [JsonPropertyName("etag")]
-    public required string Etag { get; init; }
-}
+    /// <summary>Deleted.</summary>
+    [JsonPropertyName("deleted")]
+    public required long Deleted { get; init; }
 
-/// <summary>Part of an answer or a request. What the server may leave out is null.</summary>
-public sealed record BeginUploadResult
-{
-    /// <summary>Id.</summary>
-    [JsonPropertyName("id")]
-    public required string Id { get; init; }
-}
-
-/// <summary>Part of an answer or a request. What the server may leave out is null.</summary>
-public sealed record UploadPartResult
-{
-    /// <summary>Etag.</summary>
-    [JsonPropertyName("etag")]
-    public required string Etag { get; init; }
-}
-
-/// <summary>Part of an answer or a request. What the server may leave out is null.</summary>
-public sealed record CompleteUploadPart
-{
-    /// <summary>Part.</summary>
-    [JsonPropertyName("part")]
-    public required long Part { get; init; }
-
-    /// <summary>Etag.</summary>
-    [JsonPropertyName("etag")]
-    public required string Etag { get; init; }
-}
-
-/// <summary>Part of an answer or a request. What the server may leave out is null.</summary>
-public sealed record CompleteUploadResult
-{
-    /// <summary>Etag.</summary>
-    [JsonPropertyName("etag")]
-    public required string Etag { get; init; }
+    /// <summary>More.</summary>
+    [JsonPropertyName("more")]
+    public required bool More { get; init; }
 }
 
 /// <summary>Part of an answer or a request. What the server may leave out is null.</summary>
@@ -1082,7 +972,7 @@ public sealed record ListUsersResult
 }
 
 /// <summary>Part of an answer or a request. What the server may leave out is null.</summary>
-public sealed record ListUserKeysResult
+public sealed record ListUserAccessKeysResult
 {
     /// <summary>Access keys.</summary>
     [JsonPropertyName("access_keys")]
@@ -1098,7 +988,7 @@ public sealed record ListGroupsResult
 }
 
 /// <summary>Part of an answer or a request. What the server may leave out is null.</summary>
-public sealed record CheckPolicyResult
+public sealed record ValidatePolicyResult
 {
     /// <summary>Valid.</summary>
     [JsonPropertyName("valid")]
@@ -1114,7 +1004,7 @@ public sealed record CheckPolicyResult
 }
 
 /// <summary>Part of an answer or a request. What the server may leave out is null.</summary>
-public sealed record SimulateResult
+public sealed record SimulatePolicyResult
 {
     /// <summary>Allowed.</summary>
     [JsonPropertyName("allowed")]
@@ -1130,35 +1020,15 @@ public sealed record SimulateResult
 }
 
 /// <summary>Part of an answer or a request. What the server may leave out is null.</summary>
-public sealed record ListAllKeysResult
+public sealed record ListAccessKeysResult
 {
     /// <summary>Keys.</summary>
     [JsonPropertyName("keys")]
     public required IReadOnlyList<AccessKey> Keys { get; init; }
 }
 
-public sealed partial class NoglobeClient
+public sealed partial class NoglobeAdmin
 {
-    /// <summary>Begin two-factor enrollment.</summary>
-    public Task<StartMfaEnrollmentResult> StartMfaEnrollmentAsync(string? currentPassword = null, CancellationToken cancel = default) =>
-        CallAsync<StartMfaEnrollmentResult>("POST", "/auth/mfa/enroll/start", Body(("current_password", currentPassword)), cancel);
-
-    /// <summary>Confirm two-factor enrollment.</summary>
-    public Task<FinishMfaEnrollmentResult> FinishMfaEnrollmentAsync(string enrollmentToken, string code, CancellationToken cancel = default) =>
-        CallAsync<FinishMfaEnrollmentResult>("POST", "/auth/mfa/enroll/finish", Body(("enrollment_token", enrollmentToken), ("code", code)), cancel);
-
-    /// <summary>Who is signed in, and what they may administer.</summary>
-    public Task<SessionInfo> GetSessionAsync(CancellationToken cancel = default) =>
-        CallAsync<SessionInfo>("GET", "/auth/session", null, cancel);
-
-    /// <summary>Change your password.</summary>
-    public Task ChangePasswordAsync(string currentPassword, string newPassword, CancellationToken cancel = default) =>
-        CallAsync("POST", "/auth/password", Body(("current_password", currentPassword), ("new_password", newPassword)), cancel);
-
-    /// <summary>Providers offered on the sign-in page.</summary>
-    public Task<JsonElement> ListSignInProvidersAsync(CancellationToken cancel = default) =>
-        CallAsync<JsonElement>("GET", "/auth/providers", null, cancel);
-
     /// <summary>List buckets.</summary>
     public Task<ListBucketsResult> ListBucketsAsync(CancellationToken cancel = default) =>
         CallAsync<ListBucketsResult>("GET", "/buckets", null, cancel);
@@ -1180,7 +1050,7 @@ public sealed partial class NoglobeClient
         CallAsync<GetBucketPolicyResult>("GET", Path("/buckets/{bucket}/policy", bucket), null, cancel);
 
     /// <summary>Replace the bucket policy.</summary>
-    public Task PutBucketPolicyAsync(string bucket, string document, CancellationToken cancel = default) =>
+    public Task SetBucketPolicyAsync(string bucket, string document, CancellationToken cancel = default) =>
         CallAsync("PUT", Path("/buckets/{bucket}/policy", bucket), Body(("document", document)), cancel);
 
     /// <summary>Remove the bucket policy.</summary>
@@ -1204,15 +1074,15 @@ public sealed partial class NoglobeClient
         CallAsync<GetBucketLifecycleResult>("GET", Path("/buckets/{bucket}/lifecycle", bucket), null, cancel);
 
     /// <summary>Replace the lifecycle rules; an empty list removes them.</summary>
-    public Task PutBucketLifecycleAsync(string bucket, IReadOnlyList<LifecycleRule> rules, CancellationToken cancel = default) =>
+    public Task SetBucketLifecycleAsync(string bucket, IReadOnlyList<LifecycleRule> rules, CancellationToken cancel = default) =>
         CallAsync("PUT", Path("/buckets/{bucket}/lifecycle", bucket), Body(("rules", rules)), cancel);
 
     /// <summary>Replace the tags of a bucket.</summary>
-    public Task PutBucketTagsAsync(string bucket, IReadOnlyDictionary<string, string> tags, CancellationToken cancel = default) =>
+    public Task SetBucketTagsAsync(string bucket, IReadOnlyDictionary<string, string> tags, CancellationToken cancel = default) =>
         CallAsync("PUT", Path("/buckets/{bucket}/tags", bucket), Body(("tags", tags)), cancel);
 
     /// <summary>Replace the rules for web pages of other origins; an empty list removes them.</summary>
-    public Task PutBucketCorsAsync(string bucket, IReadOnlyList<CorsRule> rules, CancellationToken cancel = default) =>
+    public Task SetBucketCorsAsync(string bucket, IReadOnlyList<CorsRule> rules, CancellationToken cancel = default) =>
         CallAsync("PUT", Path("/buckets/{bucket}/cors", bucket), Body(("rules", rules)), cancel);
 
     /// <summary>Read the notification rules and what waits to be sent.</summary>
@@ -1220,7 +1090,7 @@ public sealed partial class NoglobeClient
         CallAsync<GetBucketNotificationsResult>("GET", Path("/buckets/{bucket}/notifications", bucket), null, cancel);
 
     /// <summary>Replace the notification rules; the field queue is ignored.</summary>
-    public Task PutBucketNotificationsAsync(string bucket, IReadOnlyList<NotificationRule> rules, CancellationToken cancel = default) =>
+    public Task SetBucketNotificationsAsync(string bucket, IReadOnlyList<NotificationRule> rules, CancellationToken cancel = default) =>
         CallAsync("PUT", Path("/buckets/{bucket}/notifications", bucket), Body(("rules", rules)), cancel);
 
     /// <summary>Read the replication rules and what waits to be sent.</summary>
@@ -1228,7 +1098,7 @@ public sealed partial class NoglobeClient
         CallAsync<GetBucketReplicationResult>("GET", Path("/buckets/{bucket}/replication", bucket), null, cancel);
 
     /// <summary>Replace the replication rules; the field queue is ignored.</summary>
-    public Task PutBucketReplicationAsync(string bucket, IReadOnlyList<ReplicationRule> rules, CancellationToken cancel = default) =>
+    public Task SetBucketReplicationAsync(string bucket, IReadOnlyList<ReplicationRule> rules, CancellationToken cancel = default) =>
         CallAsync("PUT", Path("/buckets/{bucket}/replication", bucket), Body(("rules", rules)), cancel);
 
     /// <summary>Copy all objects again that the other side does not have.</summary>
@@ -1244,7 +1114,7 @@ public sealed partial class NoglobeClient
         CallAsync("POST", "/admin/targets", Body(("name", name), ("kind", kind), ("url", url), ("region", region), ("access_key", accessKey), ("secret", secret), ("ca", ca)), cancel);
 
     /// <summary>Change a target.</summary>
-    public Task PutTargetAsync(string target, string kind, string url, string? region = null, string? accessKey = null, string? secret = null, string? ca = null, CancellationToken cancel = default) =>
+    public Task UpdateTargetAsync(string target, string kind, string url, string? region = null, string? accessKey = null, string? secret = null, string? ca = null, CancellationToken cancel = default) =>
         CallAsync("PUT", Path("/admin/targets/{name}", target), Body(("kind", kind), ("url", url), ("region", region), ("access_key", accessKey), ("secret", secret), ("ca", ca)), cancel);
 
     /// <summary>Remove a target that no bucket uses.</summary>
@@ -1256,7 +1126,7 @@ public sealed partial class NoglobeClient
         CallAsync<TestTargetResult>("POST", Path("/admin/targets/{name}/test", target), null, cancel);
 
     /// <summary>Replace the tags of an object.</summary>
-    public Task PutObjectTagsAsync(string bucket, string key, IReadOnlyDictionary<string, string> tags, CancellationToken cancel = default) =>
+    public Task SetObjectTagsAsync(string bucket, string key, IReadOnlyDictionary<string, string> tags, CancellationToken cancel = default) =>
         CallAsync("PUT", Path("/buckets/{bucket}/object/tags", bucket) + Query(("key", key)), Body(("tags", tags)), cancel);
 
     /// <summary>Versions of one object, newest first.</summary>
@@ -1272,64 +1142,36 @@ public sealed partial class NoglobeClient
         CallAsync<ListDeletedObjectsResult>("GET", Path("/buckets/{bucket}/deleted", bucket) + Query(("prefix", prefix), ("after", after)), null, cancel);
 
     /// <summary>Bring a deleted object back.</summary>
-    public Task UndeleteObjectAsync(string bucket, string key, string id, CancellationToken cancel = default) =>
+    public Task RestoreDeletedObjectAsync(string bucket, string key, string id, CancellationToken cancel = default) =>
         CallAsync("POST", Path("/buckets/{bucket}/undelete", bucket), Body(("key", key), ("id", id)), cancel);
-
-    /// <summary>List one folder level.</summary>
-    public Task<JsonElement> ListObjectsAsync(string bucket, string? prefix = null, string? after = null, CancellationToken cancel = default) =>
-        CallAsync<JsonElement>("GET", Path("/buckets/{bucket}/objects", bucket) + Query(("prefix", prefix), ("after", after)), null, cancel);
 
     /// <summary>What people without an account can read.</summary>
     public Task<GetSharingResult> GetSharingAsync(string bucket, string? key = null, CancellationToken cancel = default) =>
         CallAsync<GetSharingResult>("GET", Path("/buckets/{bucket}/sharing", bucket) + Query(("key", key)), null, cancel);
 
     /// <summary>Make an object, a folder or the bucket public or private.</summary>
-    public Task<SetPublicResult> SetPublicAsync(string bucket, string path, bool @public, CancellationToken cancel = default) =>
-        CallAsync<SetPublicResult>("PUT", Path("/buckets/{bucket}/sharing/public", bucket), Body(("path", path), ("public", @public)), cancel);
+    public Task<SetPublicAccessResult> SetPublicAccessAsync(string bucket, string path, bool @public, CancellationToken cancel = default) =>
+        CallAsync<SetPublicAccessResult>("PUT", Path("/buckets/{bucket}/sharing/public", bucket), Body(("path", path), ("public", @public)), cancel);
 
     /// <summary>Create a link to an object.</summary>
-    public Task<Link> CreateLinkAsync(string bucket, string key, long seconds, bool download, CancellationToken cancel = default) =>
+    public Task<Link> CreateShareLinkAsync(string bucket, string key, long seconds, bool download, CancellationToken cancel = default) =>
         CallAsync<Link>("POST", Path("/buckets/{bucket}/sharing/links", bucket), Body(("key", key), ("seconds", seconds), ("download", download)), cancel);
 
     /// <summary>End a link.</summary>
-    public Task EndLinkAsync(string bucket, string id, CancellationToken cancel = default) =>
+    public Task DeleteShareLinkAsync(string bucket, string id, CancellationToken cancel = default) =>
         CallAsync("DELETE", Path("/buckets/{bucket}/sharing/links", bucket) + Query(("id", id)), null, cancel);
 
-    /// <summary>Details of an object.</summary>
-    public Task<JsonElement> GetObjectDetailsAsync(string bucket, string key, CancellationToken cancel = default) =>
-        CallAsync<JsonElement>("GET", Path("/buckets/{bucket}/object", bucket) + Query(("key", key)), null, cancel);
-
-    /// <summary>Upload an object (the body is its content).</summary>
-    public Task<PutObjectResult> PutObjectAsync(string bucket, Stream data, string key, bool? overwrite = null, CancellationToken cancel = default) =>
-        SendAsync<PutObjectResult>("PUT", Path("/buckets/{bucket}/object", bucket) + Query(("key", key), ("overwrite", overwrite)), data, cancel);
-
-    /// <summary>Download an object.</summary>
-    public Task<Stream> GetObjectAsync(string bucket, string key, string? version = null, CancellationToken cancel = default) =>
-        OpenAsync("GET", Path("/buckets/{bucket}/download", bucket) + Query(("key", key), ("version", version)), cancel);
-
-    /// <summary>Delete keys or a whole prefix, up to 500 objects per call.</summary>
-    public Task DeleteObjectsAsync(string bucket, IReadOnlyList<string>? keys = null, string? prefix = null, CancellationToken cancel = default) =>
-        CallAsync("POST", Path("/buckets/{bucket}/delete", bucket), Body(("keys", keys), ("prefix", prefix)), cancel);
+    /// <summary>Delete up to 1000 keys, or a folder: repeat it while more is true.</summary>
+    public Task<DeleteObjectsResult> DeleteObjectsAsync(string bucket, IReadOnlyList<string>? keys = null, string? prefix = null, CancellationToken cancel = default) =>
+        CallAsync<DeleteObjectsResult>("POST", Path("/buckets/{bucket}/delete", bucket), Body(("keys", keys), ("prefix", prefix)), cancel);
 
     /// <summary>Unfinished multipart uploads.</summary>
-    public Task<JsonElement> ListUploadsAsync(string bucket, CancellationToken cancel = default) =>
+    public Task<JsonElement> ListUnfinishedUploadsAsync(string bucket, CancellationToken cancel = default) =>
         CallAsync<JsonElement>("GET", Path("/buckets/{bucket}/uploads", bucket), null, cancel);
-
-    /// <summary>Begin to upload a large object in parts.</summary>
-    public Task<BeginUploadResult> BeginUploadAsync(string bucket, string key, string? contentType = null, bool? overwrite = null, CancellationToken cancel = default) =>
-        CallAsync<BeginUploadResult>("POST", Path("/buckets/{bucket}/uploads", bucket), Body(("key", key), ("content_type", contentType), ("overwrite", overwrite)), cancel);
 
     /// <summary>Abort a multipart upload.</summary>
     public Task AbortUploadAsync(string bucket, string key, string id, CancellationToken cancel = default) =>
         CallAsync("DELETE", Path("/buckets/{bucket}/uploads", bucket) + Query(("key", key), ("id", id)), null, cancel);
-
-    /// <summary>Upload one part (the body is its content): 5 MiB to 5 GiB, the last may be smaller.</summary>
-    public Task<UploadPartResult> UploadPartAsync(string bucket, Stream data, string key, string id, long part, CancellationToken cancel = default) =>
-        SendAsync<UploadPartResult>("PUT", Path("/buckets/{bucket}/uploads/part", bucket) + Query(("key", key), ("id", id), ("part", part)), data, cancel);
-
-    /// <summary>Make an object of the parts.</summary>
-    public Task<CompleteUploadResult> CompleteUploadAsync(string bucket, string key, string id, IReadOnlyList<CompleteUploadPart> parts, bool? overwrite = null, CancellationToken cancel = default) =>
-        CallAsync<CompleteUploadResult>("POST", Path("/buckets/{bucket}/uploads/complete", bucket), Body(("key", key), ("id", id), ("parts", parts), ("overwrite", overwrite)), cancel);
 
     /// <summary>List users.</summary>
     public Task<ListUsersResult> ListUsersAsync(CancellationToken cancel = default) =>
@@ -1372,23 +1214,23 @@ public sealed partial class NoglobeClient
         CallAsync<JsonElement>("GET", Path("/iam/users/{name}/sessions", user), null, cancel);
 
     /// <summary>End a session.</summary>
-    public Task EndSessionAsync(string sessionId, CancellationToken cancel = default) =>
+    public Task DeleteSessionAsync(string sessionId, CancellationToken cancel = default) =>
         CallAsync("DELETE", Path("/iam/sessions/{id}", sessionId), null, cancel);
 
     /// <summary>List a user's access keys.</summary>
-    public Task<ListUserKeysResult> ListUserKeysAsync(string user, CancellationToken cancel = default) =>
-        CallAsync<ListUserKeysResult>("GET", Path("/iam/users/{name}/keys", user), null, cancel);
+    public Task<ListUserAccessKeysResult> ListUserAccessKeysAsync(string user, CancellationToken cancel = default) =>
+        CallAsync<ListUserAccessKeysResult>("GET", Path("/iam/users/{name}/keys", user), null, cancel);
 
     /// <summary>Create an access key or service account.</summary>
-    public Task<NewAccessKey> CreateKeyAsync(string user, string? description = null, long? expiresInDays = null, string? policy = null, CancellationToken cancel = default) =>
+    public Task<NewAccessKey> CreateAccessKeyAsync(string user, string? description = null, long? expiresInDays = null, string? policy = null, CancellationToken cancel = default) =>
         CallAsync<NewAccessKey>("POST", Path("/iam/users/{name}/keys", user), Body(("description", description), ("expires_in_days", expiresInDays), ("policy", policy)), cancel);
 
     /// <summary>Enable or disable a key.</summary>
-    public Task SetKeyStatusAsync(string keyId, string status, CancellationToken cancel = default) =>
+    public Task SetAccessKeyStatusAsync(string keyId, string status, CancellationToken cancel = default) =>
         CallAsync("POST", Path("/iam/keys/{id}/status", keyId), Body(("status", status)), cancel);
 
     /// <summary>Delete a key.</summary>
-    public Task DeleteKeyAsync(string keyId, CancellationToken cancel = default) =>
+    public Task DeleteAccessKeyAsync(string keyId, CancellationToken cancel = default) =>
         CallAsync("DELETE", Path("/iam/keys/{id}", keyId), null, cancel);
 
     /// <summary>List groups.</summary>
@@ -1428,7 +1270,7 @@ public sealed partial class NoglobeClient
         CallAsync<JsonElement>("GET", "/iam/policies", null, cancel);
 
     /// <summary>Create or change a policy.</summary>
-    public Task PutPolicyAsync(string name, string document, CancellationToken cancel = default) =>
+    public Task SetPolicyAsync(string name, string document, CancellationToken cancel = default) =>
         CallAsync("POST", "/iam/policies", Body(("name", name), ("document", document)), cancel);
 
     /// <summary>A policy with its versions.</summary>
@@ -1440,16 +1282,16 @@ public sealed partial class NoglobeClient
         CallAsync("DELETE", Path("/iam/policies/{name}", policy), null, cancel);
 
     /// <summary>Check a document without saving.</summary>
-    public Task<CheckPolicyResult> CheckPolicyAsync(string document, CancellationToken cancel = default) =>
-        CallAsync<CheckPolicyResult>("POST", "/iam/policy-check", Body(("document", document)), cancel);
+    public Task<ValidatePolicyResult> ValidatePolicyAsync(string document, CancellationToken cancel = default) =>
+        CallAsync<ValidatePolicyResult>("POST", "/iam/policy-check", Body(("document", document)), cancel);
 
     /// <summary>Known actions, conditions and operators.</summary>
     public Task<JsonElement> GetPolicyCatalogueAsync(CancellationToken cancel = default) =>
         CallAsync<JsonElement>("GET", "/iam/policy-catalogue", null, cancel);
 
     /// <summary>Would this request be allowed?.</summary>
-    public Task<SimulateResult> SimulateAsync(string user, string action, string resource, IReadOnlyDictionary<string, IReadOnlyList<string>>? context = null, CancellationToken cancel = default) =>
-        CallAsync<SimulateResult>("POST", "/iam/simulate", Body(("user", user), ("action", action), ("resource", resource), ("context", context)), cancel);
+    public Task<SimulatePolicyResult> SimulatePolicyAsync(string user, string action, string resource, IReadOnlyDictionary<string, IReadOnlyList<string>>? context = null, CancellationToken cancel = default) =>
+        CallAsync<SimulatePolicyResult>("POST", "/iam/simulate", Body(("user", user), ("action", action), ("resource", resource), ("context", context)), cancel);
 
     /// <summary>List providers.</summary>
     public Task<JsonElement> ListIdentityProvidersAsync(CancellationToken cancel = default) =>
@@ -1464,7 +1306,7 @@ public sealed partial class NoglobeClient
         CallAsync<Provider>("GET", Path("/iam/identity-providers/{id}", provider), null, cancel);
 
     /// <summary>Change a provider.</summary>
-    public Task PutIdentityProviderAsync(string provider, string displayName, bool enabled, string issuer, string clientId, IReadOnlyList<string> scopes, string usernameClaim, bool createUsers, string? id = null, string? clientSecret = null, string? groupsClaim = null, IReadOnlyDictionary<string, IReadOnlyList<string>>? groupMappings = null, IReadOnlyList<string>? defaultGroups = null, bool? removeClientSecret = null, CancellationToken cancel = default) =>
+    public Task UpdateIdentityProviderAsync(string provider, string displayName, bool enabled, string issuer, string clientId, IReadOnlyList<string> scopes, string usernameClaim, bool createUsers, string? id = null, string? clientSecret = null, string? groupsClaim = null, IReadOnlyDictionary<string, IReadOnlyList<string>>? groupMappings = null, IReadOnlyList<string>? defaultGroups = null, bool? removeClientSecret = null, CancellationToken cancel = default) =>
         CallAsync("PUT", Path("/iam/identity-providers/{id}", provider), Body(("display_name", displayName), ("enabled", enabled), ("issuer", issuer), ("client_id", clientId), ("scopes", scopes), ("username_claim", usernameClaim), ("create_users", createUsers), ("id", id), ("client_secret", clientSecret), ("groups_claim", groupsClaim), ("group_mappings", groupMappings), ("default_groups", defaultGroups), ("remove_client_secret", removeClientSecret)), cancel);
 
     /// <summary>Remove a provider.</summary>
@@ -1480,11 +1322,11 @@ public sealed partial class NoglobeClient
         CallAsync<JsonElement>("GET", "/security/overview", null, cancel);
 
     /// <summary>Every access key.</summary>
-    public Task<ListAllKeysResult> ListAllKeysAsync(CancellationToken cancel = default) =>
-        CallAsync<ListAllKeysResult>("GET", "/security/keys", null, cancel);
+    public Task<ListAccessKeysResult> ListAccessKeysAsync(CancellationToken cancel = default) =>
+        CallAsync<ListAccessKeysResult>("GET", "/security/keys", null, cancel);
 
     /// <summary>Every open session.</summary>
-    public Task<JsonElement> ListAllSessionsAsync(CancellationToken cancel = default) =>
+    public Task<JsonElement> ListSessionsAsync(CancellationToken cancel = default) =>
         CallAsync<JsonElement>("GET", "/security/sessions", null, cancel);
 
     /// <summary>Version and disks of this node.</summary>
@@ -1504,10 +1346,10 @@ public sealed partial class NoglobeClient
         CallAsync("DELETE", Path("/cluster/nodes/{id}", node), null, cancel);
 
     /// <summary>Check all stored data now.</summary>
-    public Task CheckDisksAsync(CancellationToken cancel = default) =>
+    public Task StartDiskCheckAsync(CancellationToken cancel = default) =>
         CallAsync("POST", "/cluster/scrub", null, cancel);
 
     /// <summary>Start or stop moving data to disks and nodes that were added.</summary>
-    public Task RebalanceAsync(bool running, CancellationToken cancel = default) =>
+    public Task SetRebalancingAsync(bool running, CancellationToken cancel = default) =>
         CallAsync("POST", "/cluster/rebalance", Body(("running", running)), cancel);
 }
