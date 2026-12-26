@@ -7,15 +7,11 @@ console can do.
 
 ## Install
 
-.NET 8 or newer. No dependencies. The library is not on NuGet yet: clone this repository
-and refer to the project,
+.NET 8 or newer. No dependencies.
 
 ```sh
-git clone https://github.com/noglobeio/noglobe-csharp
-dotnet add reference noglobe-csharp/src/Noglobe.csproj
+dotnet add package Noglobe.Client
 ```
-
-or make a package for your own feed with `dotnet pack src`.
 
 ## Example
 
@@ -82,6 +78,6 @@ still change until noglobe 1.0.
 
 ## Licence
 
-[Apache-2.0](LICENSE). The code is written in the
+[Apache-2.0](https://github.com/noglobeio/noglobe-csharp/blob/main/LICENSE). The code is written in the
 [noglobe repository](https://github.com/noglobeio/noglobe/tree/main/clients); please open
 issues and pull requests there.
