@@ -1,221 +1,350 @@
 using System.Globalization;
-using System.Net.Http.Headers;
-using System.Security.Cryptography;
-using System.Text.Json;
-using System.Text.Json.Serialization;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Noglobe;
 
-/// <summary>An answer that is not a success.</summary>
-public sealed class NoglobeException(int status, string code, string message)
-    : Exception($"{message} ({code}, HTTP {status})")
-{
-    /// <summary>The HTTP status.</summary>
-    public int Status { get; } = status;
-
-    /// <summary>Stable, for example AccessDenied.</summary>
-    public string Code { get; } = code;
-}
-
-/// <summary>Settings for the AWS SDK.</summary>
-public sealed record S3Settings(string Endpoint, string Region, string AccessKeyId, string SecretAccessKey);
-
 /// <summary>
-/// Client for the management API of noglobe. For objects, use the AWS SDK with the settings from
-/// <see cref="S3Settings"/>. Safe for use by several threads after signing in.
+/// Files and links, for applications. There is nothing to open or close: each request is signed with the access key.
+/// One object is enough for an application and can be used by many threads at the same time.
 /// </summary>
-public sealed partial class NoglobeClient : IDisposable
+/// <remarks>
+/// If the server refuses a request, the methods throw a <see cref="NoglobeException"/>; without a connection an
+/// <see cref="HttpRequestException"/> or a <see cref="TimeoutException"/>. Broken connections and overloaded servers are
+/// tried again, up to three times, if that does no harm.
+/// </remarks>
+public sealed class NoglobeClient
 {
-    private static readonly JsonSerializerOptions Json = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
-
-    private readonly string origin;
-    private readonly HttpClient http;
-    private volatile string? cookie;
-    private volatile string? csrf;
-
-    /// <param name="address">For example https://storage.example.com</param>
-    /// <param name="handler">HTTP settings of your own, for example another certificate authority</param>
-    public NoglobeClient(string address, SocketsHttpHandler? handler = null)
+    private static readonly Dictionary<string, string> ContentTypes = new(StringComparer.OrdinalIgnoreCase)
     {
-        if (!Uri.TryCreate(address, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https") || u.UserInfo != "")
-        {
-            throw new ArgumentException("the address must look like https://storage.example.com", nameof(address));
-        }
-        origin = u.GetLeftPart(UriPartial.Authority);
-        handler ??= new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(10) };
-        // The API never redirects; following one could give away the session.
-        handler.AllowAutoRedirect = false;
-        handler.UseCookies = false;
-        // Uploads can be long; cancel them with a CancellationToken.
-        http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+        ["pdf"] = "application/pdf",
+        ["txt"] = "text/plain; charset=utf-8",
+        ["csv"] = "text/csv; charset=utf-8",
+        ["html"] = "text/html; charset=utf-8",
+        ["json"] = "application/json",
+        ["xml"] = "application/xml",
+        ["zip"] = "application/zip",
+        ["png"] = "image/png",
+        ["jpg"] = "image/jpeg",
+        ["jpeg"] = "image/jpeg",
+        ["gif"] = "image/gif",
+        ["webp"] = "image/webp",
+        ["svg"] = "image/svg+xml",
+        ["mp4"] = "video/mp4",
+        ["mp3"] = "audio/mpeg",
+        ["docx"] = "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ["xlsx"] = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    };
+
+    private readonly Connection connection;
+    private readonly Address publicAddress;
+
+    /// <summary>Checks the options. It does not connect yet.</summary>
+    /// <param name="options">The address and the access key</param>
+    /// <param name="httpClient">
+    /// An HttpClient of your own, for example from IHttpClientFactory. Its handler must not follow redirects, and its
+    /// <see cref="HttpClient.Timeout"/> limits whole uploads: set it to <see cref="Timeout.InfiniteTimeSpan"/>.
+    /// </param>
+    /// <exception cref="ArgumentException">An address is wrong or a key is missing</exception>
+    public NoglobeClient(NoglobeOptions options, HttpClient? httpClient = null)
+    {
+        connection = new Connection(options, httpClient);
+        publicAddress = options.PublicEndpoint is null ? connection.Address : Address.Parse(options.PublicEndpoint, nameof(options.PublicEndpoint));
     }
 
-    /// <summary>Sign in. An account with a second factor needs one of the last three.</summary>
-    public async Task<Session> LoginAsync(string user, string password, string? totpSecret = null, string? code = null, string? recoveryCode = null, CancellationToken cancel = default)
+    /// <summary>Stores bytes.</summary>
+    /// <param name="bucket">The bucket</param>
+    /// <param name="key">The name of the object</param>
+    /// <param name="data">The content</param>
+    /// <param name="options">The type, notes, when it ends, whether to overwrite</param>
+    /// <param name="cancel">Ends the request</param>
+    public Task<UploadResult> UploadAsync(string bucket, string key, byte[] data, UploadOptions? options = null, CancellationToken cancel = default)
     {
-        var s = await CallAsync<Session>("POST", "/auth/login", Body(("user", user), ("password", password)), cancel).ConfigureAwait(false);
-        if (s.Status != "mfa_required")
-        {
-            return s;
-        }
-        code = totpSecret is null ? code : Totp(totpSecret, DateTimeOffset.UtcNow);
-        if (code is null && recoveryCode is null)
-        {
-            throw new NoglobeException(401, "MfaRequired", "this account needs a second factor");
-        }
-        var factor = code is null ? Body(("recovery_code", recoveryCode)) : Body(("code", code));
-        return await CallAsync<Session>("POST", "/auth/mfa", factor, cancel).ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(data);
+        return UploadAsync(bucket, key, new MemoryStream(data, writable: false), options, cancel);
     }
 
-    /// <summary>End the session.</summary>
-    public async Task LogoutAsync(CancellationToken cancel = default)
+    /// <summary>Stores text as UTF-8.</summary>
+    /// <param name="bucket">The bucket</param>
+    /// <param name="key">The name of the object</param>
+    /// <param name="data">The content</param>
+    /// <param name="options">The type, notes, when it ends, whether to overwrite</param>
+    /// <param name="cancel">Ends the request</param>
+    public Task<UploadResult> UploadAsync(string bucket, string key, string data, UploadOptions? options = null, CancellationToken cancel = default)
     {
-        await CallAsync("POST", "/auth/logout", Body(), cancel).ConfigureAwait(false);
-        cookie = csrf = null;
+        ArgumentNullException.ThrowIfNull(data);
+        return UploadAsync(bucket, key, Encoding.UTF8.GetBytes(data), options, cancel);
     }
 
-    /// <summary>Settings for the AWS SDK with this access key.</summary>
-    public S3Settings S3Settings(NewAccessKey key, string region = "us-east-1") => new(origin, region, key.AccessKeyId, key.SecretKey);
-
-    /// <summary>The code of a TOTP secret in base32 at a time.</summary>
-    public static string Totp(string secret, DateTimeOffset at)
+    /// <summary>
+    /// Stores a stream from its position to its end, and leaves it open. A stream that cannot seek needs
+    /// <see cref="UploadOptions.Size"/> and is not sent again after a failure.
+    /// </summary>
+    /// <param name="bucket">The bucket</param>
+    /// <param name="key">The name of the object</param>
+    /// <param name="data">The content</param>
+    /// <param name="options">The type, notes, when it ends, whether to overwrite</param>
+    /// <param name="cancel">Ends the request</param>
+    public async Task<UploadResult> UploadAsync(string bucket, string key, Stream data, UploadOptions? options = null, CancellationToken cancel = default)
     {
-        var key = new List<byte>();
-        int bits = 0, have = 0;
-        foreach (var c in secret.ToUpperInvariant().Where(c => c is not (' ' or '-' or '=')))
+        ArgumentNullException.ThrowIfNull(data);
+        options ??= new UploadOptions();
+        var path = ObjectPath(bucket, key);
+        var headers = UploadHeaders(key, options);
+        var body = new Body(data, options.Size);
+        using var response = await connection.SendAsync(HttpMethod.Put, path, headers: headers, body: body, repeat: options.Overwrite, cancel: cancel).ConfigureAwait(false);
+        return new UploadResult(response.Header("etag") ?? "", response.Header("x-amz-version-id"), ExpiresAt(response));
+    }
+
+    /// <summary>Stores a file.</summary>
+    /// <param name="bucket">The bucket</param>
+    /// <param name="key">The name of the object</param>
+    /// <param name="path">The file</param>
+    /// <param name="options">The type, notes, when it ends, whether to overwrite</param>
+    /// <param name="cancel">Ends the request</param>
+    public async Task<UploadResult> UploadFileAsync(string bucket, string key, string path, UploadOptions? options = null, CancellationToken cancel = default)
+    {
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        return await UploadAsync(bucket, key, file, options, cancel).ConfigureAwait(false);
+    }
+
+    /// <summary>The content of an object, as it arrives. Dispose the stream after reading it.</summary>
+    /// <param name="bucket">The bucket</param>
+    /// <param name="key">The name of the object</param>
+    /// <param name="cancel">Ends the request, not the reading of the stream</param>
+    public async Task<Stream> DownloadAsync(string bucket, string key, CancellationToken cancel = default)
+    {
+        var response = await connection.SendAsync(HttpMethod.Get, ObjectPath(bucket, key), cancel: cancel).ConfigureAwait(false);
+        return await connection.OpenAsync(response, cancel).ConfigureAwait(false);
+    }
+
+    /// <summary>Stores an object in a file. The file appears, or is replaced, only when the download is complete.</summary>
+    /// <param name="bucket">The bucket</param>
+    /// <param name="key">The name of the object</param>
+    /// <param name="path">The file</param>
+    /// <param name="cancel">Ends the download</param>
+    public async Task DownloadFileAsync(string bucket, string key, string path, CancellationToken cancel = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        using var content = await DownloadAsync(bucket, key, cancel).ConfigureAwait(false);
+        var part = $"{path}.{Guid.NewGuid():N}.part";
+        try
         {
-            var v = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".IndexOf(c);
-            if (v < 0)
+            using (var file = new FileStream(part, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.Asynchronous))
             {
-                throw new ArgumentException("the TOTP secret is not base32", nameof(secret));
+                // Fails if the connection ends before all has arrived.
+                await content.CopyToAsync(file, cancel).ConfigureAwait(false);
+                file.Flush(flushToDisk: true);
             }
-            bits = ((bits << 5) | v) & 0xfff;
-            have += 5;
-            if (have >= 8)
+            File.Move(part, path, overwrite: true);
+        }
+        catch
+        {
+            File.Delete(part);
+            throw;
+        }
+    }
+
+    /// <summary>The size, type, times and notes of an object, without its content.</summary>
+    /// <param name="bucket">The bucket</param>
+    /// <param name="key">The name of the object</param>
+    /// <param name="cancel">Ends the request</param>
+    public async Task<ObjectInfo> GetInfoAsync(string bucket, string key, CancellationToken cancel = default)
+    {
+        const string Prefix = "x-amz-meta-";
+        using var response = await connection.SendAsync(HttpMethod.Head, ObjectPath(bucket, key), cancel: cancel).ConfigureAwait(false);
+        var metadata = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, values) in response.Headers.NonValidated)
+        {
+            if (name.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase))
             {
-                have -= 8;
-                key.Add((byte)(bits >> have));
+                metadata[name[Prefix.Length..].ToLowerInvariant()] = values.ToString();
             }
         }
-        var counter = new byte[8];
-        System.Buffers.Binary.BinaryPrimitives.WriteInt64BigEndian(counter, at.ToUnixTimeSeconds() / 30);
-        var h = HMACSHA1.HashData(key.ToArray(), counter);
-        var n = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(h.AsSpan(h[19] & 15)) & 0x7fffffff;
-        return (n % 1_000_000).ToString("D6", CultureInfo.InvariantCulture);
+        return new ObjectInfo(
+            response.Content.Headers.ContentLength ?? 0,
+            response.Header("content-type") ?? "",
+            response.Header("etag") ?? "",
+            response.Content.Headers.LastModified ?? default,
+            response.Header("x-amz-version-id"),
+            ExpiresAt(response),
+            metadata);
     }
 
-    /// <summary>Close the connections.</summary>
-    public void Dispose() => http.Dispose();
-
-    private static Dictionary<string, object?> Body(params (string Name, object? Value)[] fields) =>
-        fields.Where(f => f.Value is not null).ToDictionary(f => f.Name, f => f.Value);
-
-    private static string Path(string template, params string[] values)
+    /// <summary>Whether there is an object. Every failure except "not found" is an exception, not <c>false</c>.</summary>
+    /// <param name="bucket">The bucket</param>
+    /// <param name="key">The name of the object</param>
+    /// <param name="cancel">Ends the request</param>
+    public async Task<bool> ExistsAsync(string bucket, string key, CancellationToken cancel = default)
     {
-        foreach (var v in values)
+        try
         {
-            ArgumentException.ThrowIfNullOrEmpty(v);
-            var (from, to) = (template.IndexOf('{'), template.IndexOf('}'));
-            // Also escapes braces, so that a value is never taken for a place in the path.
-            template = template[..from] + Uri.EscapeDataString(v) + template[(to + 1)..];
+            using var response = await connection.SendAsync(HttpMethod.Head, ObjectPath(bucket, key), cancel: cancel).ConfigureAwait(false);
+            return true;
         }
-        return template;
+        catch (NoglobeException e) when (e.Status == 404)
+        {
+            return false;
+        }
     }
 
-    private static string Query(params (string Name, object? Value)[] fields)
+    /// <summary>Deletes an object. This also succeeds if there is none.</summary>
+    /// <param name="bucket">The bucket</param>
+    /// <param name="key">The name of the object</param>
+    /// <param name="cancel">Ends the request</param>
+    public async Task DeleteAsync(string bucket, string key, CancellationToken cancel = default)
     {
-        static string Text(object v) => v is bool b ? (b ? "true" : "false") : Convert.ToString(v, CultureInfo.InvariantCulture)!;
-        var given = fields.Where(f => f.Value is not null).Select(f => $"{f.Name}={Uri.EscapeDataString(Text(f.Value!))}").ToArray();
-        return given.Length == 0 ? "" : "?" + string.Join('&', given);
+        using var response = await connection.SendAsync(HttpMethod.Delete, ObjectPath(bucket, key), cancel: cancel).ConfigureAwait(false);
     }
 
-    private Task CallAsync(string method, string path, object? body, CancellationToken cancel) =>
-        CallAsync<JsonElement?>(method, path, body, cancel);
-
-    private async Task<T> CallAsync<T>(string method, string path, object? body, CancellationToken cancel)
+    /// <summary>Every object whose key begins with a prefix. It asks the server for the next page when it is needed.</summary>
+    /// <param name="bucket">The bucket</param>
+    /// <param name="prefix">The beginning of the keys, for example <c>2026/</c>; empty for all</param>
+    /// <param name="cancel">Ends the list</param>
+    public IAsyncEnumerable<ListedObject> ListAsync(string bucket, string prefix = "", CancellationToken cancel = default)
     {
-        HttpContent? content = null;
-        if (body is not null)
-        {
-            content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(body, Json));
-            content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
-        }
-        using var r = await RequestAsync(method, path, content, cancel).ConfigureAwait(false);
-        return await ReadAsync<T>(r, cancel).ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(prefix);
+        return ListPagesAsync(BucketPath(bucket), prefix, cancel);
     }
 
-    private async Task<T> SendAsync<T>(string method, string path, Stream data, CancellationToken cancel)
+    /// <summary>
+    /// A link to an object that anybody who has it can open until it ends. It is computed without asking the server.
+    /// Use the text as it is.
+    /// </summary>
+    /// <param name="bucket">The bucket</param>
+    /// <param name="key">The name of the object</param>
+    /// <param name="expiresIn">How long it works: 1 second to 366 days</param>
+    /// <param name="downloadAs">The browser saves the file under this name instead of showing it</param>
+    public string CreateLink(string bucket, string key, TimeSpan expiresIn, string? downloadAs = null)
     {
-        if (!data.CanSeek)
-        {
-            throw new ArgumentException("the server needs to know the length; use a stream that has one", nameof(data));
-        }
-        var content = new StreamContent(data);
-        content.Headers.ContentLength = data.Length - data.Position;
-        content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-        using var r = await RequestAsync(method, path, content, cancel).ConfigureAwait(false);
-        return await ReadAsync<T>(r, cancel).ConfigureAwait(false);
+        var seconds = Seconds(expiresIn, TimeSpan.FromSeconds(1), TimeSpan.FromDays(366), nameof(expiresIn));
+        return connection.Link(publicAddress, HttpMethod.Get, ObjectPath(bucket, key), seconds, ("response-content-disposition", Disposition(downloadAs)));
     }
 
-    private async Task<Stream> OpenAsync(string method, string path, CancellationToken cancel)
+    /// <summary>A link to store an object with a <c>PUT</c> request until it ends. It is computed without asking the server.</summary>
+    /// <param name="bucket">The bucket</param>
+    /// <param name="key">The name of the object</param>
+    /// <param name="expiresIn">How long it works: 1 second to 7 days</param>
+    public string CreateUploadLink(string bucket, string key, TimeSpan expiresIn)
     {
-        // Closing the stream closes the answer.
-        var r = await RequestAsync(method, path, null, cancel).ConfigureAwait(false);
-        return await r.Content.ReadAsStreamAsync(cancel).ConfigureAwait(false);
+        var seconds = Seconds(expiresIn, TimeSpan.FromSeconds(1), TimeSpan.FromDays(7), nameof(expiresIn));
+        return connection.Link(publicAddress, HttpMethod.Put, ObjectPath(bucket, key), seconds);
     }
 
-    private async Task<T> ReadAsync<T>(HttpResponseMessage r, CancellationToken cancel)
+    /// <summary>The address and the region, without the keys.</summary>
+    public override string ToString() => $"NoglobeClient {connection}";
+
+    private static string BucketPath(string bucket)
     {
-        var bytes = await r.Content.ReadAsByteArrayAsync(cancel).ConfigureAwait(false);
-        if (bytes.Length == 0)
+        ArgumentNullException.ThrowIfNull(bucket);
+        if (!Regex.IsMatch(bucket, @"\A[a-z0-9][a-z0-9.-]+\z"))
         {
-            return default!;
+            throw new ArgumentException("this is not the name of a bucket", nameof(bucket));
         }
-        using var d = JsonDocument.Parse(bytes);
-        if (d.RootElement.ValueKind == JsonValueKind.Object && d.RootElement.TryGetProperty("csrf_token", out var t))
-        {
-            csrf = t.GetString();
-        }
-        return d.RootElement.Deserialize<T>(Json)!;
+        return $"/{bucket}";
     }
 
-    private async Task<HttpResponseMessage> RequestAsync(string method, string path, HttpContent? content, CancellationToken cancel)
+    private static string ObjectPath(string bucket, string key)
     {
-        // Not disposed: that would close the stream of the caller.
-        var q = new HttpRequestMessage(new HttpMethod(method), $"{origin}/_noglobe/v1{path}") { Content = content };
-        q.Headers.Add("Origin", origin);
-        if (cookie is not null)
+        ArgumentException.ThrowIfNullOrEmpty(key);
+        var parts = key.Split('/');
+        if (parts.Any(p => p is "." or ".."))
         {
-            q.Headers.Add("Cookie", cookie);
+            throw new ArgumentException("a key cannot have \".\" or \"..\" between slashes", nameof(key));
         }
-        if (csrf is not null && method != "GET")
+        return $"{BucketPath(bucket)}/{string.Join('/', parts.Select(Connection.Encode))}";
+    }
+
+    private static Dictionary<string, string> UploadHeaders(string key, UploadOptions options)
+    {
+        var headers = new Dictionary<string, string> { ["content-type"] = options.ContentType ?? ContentTypeOf(key) };
+        if (options.ContentType is not null && (options.ContentType.Length == 0 || !IsPlainText(options.ContentType)))
         {
-            q.Headers.Add("X-CSRF-Token", csrf);
+            throw new ArgumentException("the content type is not plain ASCII text", nameof(options));
         }
-        var r = await http.SendAsync(q, HttpCompletionOption.ResponseHeadersRead, cancel).ConfigureAwait(false);
-        if (r.Headers.TryGetValues("Set-Cookie", out var set))
+        foreach (var (name, value) in options.Metadata ?? new Dictionary<string, string>())
         {
-            cookie = set.First().Split(';', 2)[0];
-        }
-        if (r.IsSuccessStatusCode)
-        {
-            return r;
-        }
-        using (r)
-        {
-            var text = await r.Content.ReadAsStringAsync(cancel).ConfigureAwait(false);
-            string code = "Unknown", message = text[..Math.Min(text.Length, 200)];
-            try
+            if (!Regex.IsMatch(name, @"\A[A-Za-z0-9-]+\z"))
             {
-                using var d = JsonDocument.Parse(text);
-                code = d.RootElement.GetProperty("error").GetString() ?? code;
-                message = d.RootElement.GetProperty("message").GetString() ?? message;
+                throw new ArgumentException($"metadata: \"{name}\" is not a name of letters, digits and -", nameof(options));
             }
-            catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException)
+            if (value is null || !IsPlainText(value))
             {
-                // Not an answer of noglobe, perhaps that of a proxy.
+                throw new ArgumentException($"metadata: the value of \"{name}\" is not plain ASCII text", nameof(options));
             }
-            throw new NoglobeException((int)r.StatusCode, code, message);
+            headers[$"x-amz-meta-{name.ToLowerInvariant()}"] = value;
         }
+        if (options.ExpiresIn is { } expiresIn)
+        {
+            var seconds = Seconds(expiresIn, TimeSpan.FromSeconds(60), TimeSpan.FromDays(3650), nameof(options.ExpiresIn));
+            headers["x-noglobe-expires-in"] = seconds.ToString(CultureInfo.InvariantCulture);
+        }
+        if (!options.Overwrite)
+        {
+            headers["if-none-match"] = "*";
+        }
+        return headers;
+    }
+
+    private static string ContentTypeOf(string key)
+    {
+        var dot = key.LastIndexOf('.');
+        return dot >= 0 && ContentTypes.TryGetValue(key[(dot + 1)..], out var type) ? type : "application/octet-stream";
+    }
+
+    /// <summary>Visible ASCII, with spaces only inside; or nothing.</summary>
+    private static bool IsPlainText(string value) => Regex.IsMatch(value, @"\A([!-~]([ -~]*[!-~])?)?\z");
+
+    /// <summary>Whole seconds; a fraction is dropped.</summary>
+    private static long Seconds(TimeSpan value, TimeSpan least, TimeSpan most, string name)
+    {
+        if (value < least || value > most)
+        {
+            throw new ArgumentOutOfRangeException(name, value, $"it must be {least.TotalSeconds} seconds to {most.TotalDays} days");
+        }
+        return (long)value.TotalSeconds;
+    }
+
+    private static string? Disposition(string? fileName)
+    {
+        if (fileName is null)
+        {
+            return null;
+        }
+        var ascii = string.Concat(fileName.EnumerateRunes().Select(r =>
+            r.IsAscii && (Rune.IsLetterOrDigit(r) || r.Value is ' ' or '.' or '_' or '-') ? r.ToString() : "_"));
+        return $"attachment; filename=\"{ascii}\"; filename*=UTF-8''{Connection.Encode(fileName)}";
+    }
+
+    private static DateTimeOffset? ExpiresAt(HttpResponseMessage response) =>
+        long.TryParse(response.Header("x-noglobe-expires-at"), NumberStyles.None, CultureInfo.InvariantCulture, out var unix) && unix > 0
+            ? DateTimeOffset.FromUnixTimeSeconds(unix)
+            : null;
+
+    private async IAsyncEnumerable<ListedObject> ListPagesAsync(string path, string prefix, [EnumeratorCancellation] CancellationToken cancel)
+    {
+        string? next = null;
+        do
+        {
+            var query = Connection.Query([
+                ("encoding-type", "url"), ("list-type", 2), ("max-keys", 1000), ("prefix", prefix), ("continuation-token", next),
+            ]);
+            using var response = await connection.SendAsync(HttpMethod.Get, path, query, cancel: cancel).ConfigureAwait(false);
+            var page = Xml.Parse(await connection.ReadAsync(response, cancel).ConfigureAwait(false));
+            foreach (var entry in Xml.Children(page, "Contents"))
+            {
+                yield return new ListedObject(
+                    Uri.UnescapeDataString(Xml.Text(entry, "Key")!.Replace('+', ' ')),
+                    long.Parse(Xml.Text(entry, "Size")!, CultureInfo.InvariantCulture),
+                    Xml.Text(entry, "ETag") ?? "",
+                    DateTimeOffset.Parse(Xml.Text(entry, "LastModified")!, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal));
+            }
+            var more = Xml.Text(page, "IsTruncated") == "true";
+            next = more ? Xml.Text(page, "NextContinuationToken") : null;
+            if (more && string.IsNullOrEmpty(next))
+                throw new HttpRequestException("the list is cut off: the server gave no token for the rest");
+        }
+        while (next is not null);
     }
 }
