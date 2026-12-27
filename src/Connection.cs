@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
@@ -32,6 +33,7 @@ internal sealed class Connection
     private readonly HttpClient http;
     private readonly string accessKey;
     private readonly byte[] secret;
+    private static readonly JsonSerializerOptions RelaxedJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private readonly string region;
     private readonly TimeProvider time;
     private readonly TimeSpan idleLimit;
@@ -85,6 +87,51 @@ internal sealed class Connection
         ]);
         var signature = Sign(date, $"{method}\n{path}\n{text}\nhost:{address.Host}\n\nhost\n{NoDigest}");
         return $"{address.Origin}{path}?{text}&X-Amz-Signature={signature}";
+    }
+
+    /// <summary>The signed fields of a browser POST upload form. This only computes.</summary>
+    public Dictionary<string, string> UploadPolicy(string bucket, string keyPrefix, long? maxBytes, long seconds, string? contentType)
+    {
+        var at = time.GetUtcNow();
+        var date = at.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
+        var expiration = at.AddSeconds(seconds).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+        var conditions = new List<object>
+        {
+            new Dictionary<string, string> { ["bucket"] = bucket },
+            new object[] { "starts-with", "$key", keyPrefix },
+        };
+        if (maxBytes is long max)
+        {
+            conditions.Add(new object[] { "content-length-range", 0, max });
+        }
+        if (contentType is not null)
+        {
+            conditions.Add(new Dictionary<string, string> { ["Content-Type"] = contentType });
+        }
+        var json = JsonSerializer.Serialize(
+            new Dictionary<string, object> { ["expiration"] = expiration, ["conditions"] = conditions },
+            RelaxedJson);
+        var policy = Convert.ToBase64String(Encoding.UTF8.GetBytes(json));
+        var key = secret;
+        foreach (var part in Scope(date).Split('/'))
+        {
+            key = HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(part));
+        }
+        var signature = Convert.ToHexString(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(policy))).ToLowerInvariant();
+        var fields = new Dictionary<string, string>
+        {
+            ["key"] = keyPrefix + "${filename}",
+            ["x-amz-algorithm"] = "AWS4-HMAC-SHA256",
+            ["x-amz-credential"] = $"{accessKey}/{Scope(date)}",
+            ["x-amz-date"] = date,
+            ["policy"] = policy,
+            ["x-amz-signature"] = signature,
+        };
+        if (contentType is not null)
+        {
+            fields["Content-Type"] = contentType;
+        }
+        return fields;
     }
 
     /// <summary>Sends a request, again if that does no harm and may help. The answer is a success; the caller disposes it.</summary>

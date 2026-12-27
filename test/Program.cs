@@ -93,6 +93,12 @@ internal static class Offline
         options.PublicEndpoint = "https://bücher.example:8443";
         Check.That(new NoglobeClient(options).CreateUploadLink("b1b", "k", TimeSpan.FromDays(7)).StartsWith("https://xn--bcher-kva.example:8443/b1b/k?"));
 
+        var form = example.CreateUploadForm("uploads", new() { KeyPrefix = "customer-42/", MaxBytes = 1_048_576, ExpiresIn = TimeSpan.FromDays(1), ContentType = "image/png" });
+        Check.Equal(form.Url, "https://files.example.com/uploads");
+        Check.Equal(form.Fields["key"], "customer-42/${filename}");
+        Check.Equal(form.Fields["x-amz-signature"], "ea030c09f68528e65da521417c7b703e6a972bb0e9c274eccc199316632cb806");
+        Check.That(!JsonSerializer.Serialize(form.Fields).Contains("EXAMPLEKEY"));
+
         // ---- nothing secret in a log
         foreach (var text in new[] { example.ToString(), options.ToString(), new NoglobeAdmin(options).ToString(), JsonSerializer.Serialize(example) })
         {
@@ -327,6 +333,17 @@ internal static class Online
         using var second = await Plain.PutAsync(address, new StringContent("sent"));
         Check.Equal(second.StatusCode, HttpStatusCode.OK);
         Check.Equal(await TextAsync(client.DownloadAsync(Bucket, "from-browser.txt")), "sent");
+
+        var upForm = client.CreateUploadForm(Bucket, new() { KeyPrefix = "forms/", MaxBytes = 1 << 20, ContentType = "text/plain" });
+        using var multipart = new MultipartFormDataContent();
+        foreach (var (name, value) in upForm.Fields)
+        {
+            multipart.Add(new StringContent(value), name);
+        }
+        multipart.Add(new StringContent("csharp browser upload"), "file", "note.txt");
+        using var posted = await Plain.PostAsync(upForm.Url, multipart);
+        Check.Equal(posted.StatusCode, HttpStatusCode.NoContent);
+        Check.Equal(await TextAsync(client.DownloadAsync(Bucket, "forms/note.txt")), "csharp browser upload");
 
         var wrong = new NoglobeClient(With(options, options.AccessKey, "wrong"));
         await Check.RefusedAsync(() => wrong.GetInfoAsync(Bucket, Odd), 403, "AccessDenied");
