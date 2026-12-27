@@ -9,7 +9,7 @@
     <AssemblyName>Noglobe.Client</AssemblyName>
     <RootNamespace>Noglobe</RootNamespace>
     <PackageId>Noglobe.Client</PackageId>
-    <Version>0.5.0</Version>
+    <Version>0.5.1</Version>
     <Authors>noglobe</Authors>
     <Description>Store files, send links that expire and administer noglobe object storage</Description>
     <PackageTags>noglobe;s3;object-storage;self-hosted</PackageTags>
