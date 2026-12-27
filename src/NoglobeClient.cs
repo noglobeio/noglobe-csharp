@@ -232,6 +232,22 @@ public sealed class NoglobeClient
         return connection.Link(publicAddress, HttpMethod.Put, ObjectPath(bucket, key), seconds);
     }
 
+    /// <summary>
+    /// A signed HTML form for a browser to POST a file straight to a bucket, without the access key
+    /// reaching the browser. Unlike <see cref="CreateUploadLink"/> it carries a POST policy that
+    /// limits the key prefix, the size and the content type. It is computed without asking the server.
+    /// </summary>
+    /// <param name="bucket">The bucket</param>
+    /// <param name="options">The key prefix, size limit, lifetime and content type; all optional</param>
+    public UploadForm CreateUploadForm(string bucket, UploadFormOptions? options = null)
+    {
+        options ??= new UploadFormOptions();
+        var path = BucketPath(bucket);
+        var seconds = Seconds(options.ExpiresIn ?? TimeSpan.FromHours(1), TimeSpan.FromSeconds(1), TimeSpan.FromDays(7), nameof(options.ExpiresIn));
+        var fields = connection.UploadPolicy(bucket, options.KeyPrefix, options.MaxBytes, seconds, options.ContentType);
+        return new UploadForm($"{publicAddress.Origin}{path}", fields);
+    }
+
     /// <summary>The address and the region, without the keys.</summary>
     public override string ToString() => $"NoglobeClient {connection}";
 
@@ -348,3 +364,24 @@ public sealed class NoglobeClient
         while (next is not null);
     }
 }
+
+/// <summary>Options for <see cref="NoglobeClient.CreateUploadForm"/>. Every property is optional.</summary>
+public sealed record UploadFormOptions
+{
+    /// <summary>The allowed key prefix; the stored key is this followed by the uploaded file's name.</summary>
+    public string KeyPrefix { get; init; } = "";
+
+    /// <summary>The largest upload in bytes, if any.</summary>
+    public long? MaxBytes { get; init; }
+
+    /// <summary>How long the form is valid, 1 second to 7 days; one hour by default.</summary>
+    public TimeSpan? ExpiresIn { get; init; }
+
+    /// <summary>The required <c>Content-Type</c>, if any.</summary>
+    public string? ContentType { get; init; }
+}
+
+/// <summary>A signed browser upload form; see <see cref="NoglobeClient.CreateUploadForm"/>.</summary>
+/// <param name="Url">The form action, for a <c>&lt;form method=post enctype=multipart/form-data&gt;</c></param>
+/// <param name="Fields">The hidden inputs; render <c>&lt;input type=file name=file&gt;</c> after them</param>
+public sealed record UploadForm(string Url, IReadOnlyDictionary<string, string> Fields);
